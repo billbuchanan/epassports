@@ -1,0 +1,289 @@
+% Self-contained manuscript. Run pdflatex twice. All figures are editable.
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage[margin=.75in,columnsep=.26in,footskip=.39in]{geometry}
+\usepackage{amsmath,booktabs,tikz,microtype}
+\usepackage[hidelinks]{hyperref}
+\usetikzlibrary{arrows.meta}
+\definecolor{ink}{RGB}{18,65,94}
+\definecolor{teal}{RGB}{0,110,104}
+\newcommand{\cat}{\mathbin\Vert}
+\newcommand{\us}{\ensuremath{\mu\mathrm{s}}}
+\newcommand{\B}{\mathrm{B}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\head}[1]{\par\smallskip\noindent\textbf{#1.}\enspace}
+\setlength{\emergencystretch}{1.6em}
+\raggedbottom
+\title{\bfseries Offline Verification of Post-Quantum ePassports\\[3pt]
+\large Choosing Merkle Batches under Issuance and Distribution Constraints}
+\author{Anonymous authors}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+A passport chip can carry a short Merkle path if the inspection system already holds the signed root. The difficult question is how to make that root available at every inspection site before a document enters circulation. We study a fixed-batch design for passive authentication and derive a bound linking three quantities that an issuer can measure: the number of root replicas, the arrival rate of approved documents and the permitted personalisation delay. With a 512-byte chip budget, 1,000 replicas and a ten-minute mean batching budget, an illustrative issuer processing 20 documents per second can use a batch of 16,384. At one document per second, neither signature suite examined meets the same constraints while reducing total bytes. We provide a byte-level format, a conditional authenticity argument and reproducible software measurements. A depth-14 path took a median of 8.13 microseconds to check against a cached root in our Python experiment. The result excludes radio transfer, trust processing and border procedures. A missing root remains an availability failure even for a genuine passport.
+\end{abstract}
+
+\section{Introduction}
+A passport can be personalised once and presented years later to a reader that has never seen it. This asymmetry matters for post-quantum migration. Increasing the size of a document signature consumes space on every chip and adds bytes to every inspection that reads it. Moving signatures to a directory makes document issuance depend on the delivery of new verification material to foreign inspection systems.
+
+In the conventional public key infrastructure (PKI), a country signing certification authority (CSCA) certifies a Document Signer (DS). The DS signs a security object containing data group digests. Readers can check those digests without querying the issuer about the traveller~\cite{icao,pkd}. ICAO's work on quantum-safe passive authentication identifies key and signature size as constraints even though document signing occurs outside the chip~\cite{wp}. This separation suggests an opportunity to share a signature across documents.
+
+Consider two issuing sites using the same signature algorithm. One closes a batch every few minutes. The other issues only a few urgent documents per hour. Forcing the second site to use the first site's batch size might leave a traveller waiting days. Closing mostly empty batches instead can make distributing signed roots more expensive than placing a signature on every document. Counting only the hashes on the chip misses both effects.
+
+We ask \emph{when can an issuer reduce the combined volume of chip and replicated authentication data while respecting a bound on issuance delay?} We address this question in three steps. First, we specify how a static proof can bind a chip's data groups to an immutable, locally verifiable issuance statement. Second, we derive an exact feasible region for power-of-two batches under a stated traffic model and extend the accounting to incomplete batches. Third, we evaluate two signature suites and five tree depths with synthetic inputs. We identify which costs can be measured in software and which require evidence from issuing authorities.
+
+Our scope is the authentication of data at issuance. A document can be genuine and subsequently cancelled. A chip can contain genuine data and still be a copy. We keep these decisions separate throughout.
+
+\section{Background and related work}
+\head{Travel documents}
+ICAO Doc~9303 specifies the logical data structure, security mechanisms and PKI for electronic machine readable travel documents~\cite{icao}. The machine readable zone is represented in DG1, the facial image in DG2 and security information may appear in DG14. Passive authentication checks the signed digest list and the data groups actually read. It does not establish physical possession of a particular chip key~\cite{validation}. Alnahawi et al.~\cite{emrtd} examine post-quantum migration of travel-document key establishment and PKI. We focus on a narrower design decision: where a reader obtains the evidence authenticating a digest list.
+
+\head{Batch signatures}
+Pavlovski and Boyd~\cite{batch} describe tree-based batch signature generation. The verifier receives a signed root and the siblings needed to reconstruct it. We use the leaf and node separation convention of Certificate Transparency~\cite{ct}. Our roots cover separate batches. They do not form an append-only transparency log, and the design provides no public proof that issuance was complete.
+
+\head{Merkle Tree Certificates}
+The IETF PLANTS proposal defines Merkle Tree Certificates (MTCs), including proofs that can be validated relative to trusted subtrees~\cite{mtc}. A proposed distribution mechanism connects older subtrees to signed checkpoints using consistency proofs~\cite{ldp}. A passport differs from a connected server in two important respects. Its proof may be immutable for its entire lifetime, and the inspection site may be unable to fetch a missing proof during presentation. We therefore retain each signed batch root. This trades a simple offline check for permanent distribution obligations. Our format is inspired by MTCs and is neither an X.509 MTC encoding nor an ICAO profile.
+
+\head{Alternative designs}
+An individually signed digest list lets the reader work with previously provisioned issuer keys. A self-contained batch proof adds a path to the signed statement and saves signing operations, but grows the chip record. Distributing roots removes the signature from the chip at the cost of a cache dependency. A fourth option, distributing a digest for every document, gives constant-size lookup evidence but requires a directory that grows with every issuance. We quantify this last comparison in Section~\ref{sec:cost}.
+
+\section{System and threat model}
+The issuer approves document data, personalises chips and delegates batch signing to an authorised key. A distributor transports signed statements. Inspection systems maintain local trust anchors, signer authorisations, time and status information. The distributor need not be trusted for content integrity. It can always deny service by withholding a root.
+
+An adversary can obtain valid documents, combine paths, alter chip contents, replay distributed material and control delivery order. It can request the issuance of approved records and observe their proofs. It cannot authorise an arbitrary record for an honest issuer, modify the trusted reader software or extract an uncompromised DS key. We assume correct enrolment, an authenticated local policy and an unambiguous encoding. A compromised signer and a dishonest enrolment officer are discussed separately.
+
+The target property is \emph{record authenticity}. If an inspection system accepts an issuer, key, batch, position and data manifest, the issuer must have authorised precisely that tuple. Replaying the identical tuple is allowed by this property. We make no claim of anonymity, holder authentication or continuous access to current status while disconnected.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,box/.style={draw=ink,rounded corners=2pt,fill=ink!4,align=center,font=\footnotesize,minimum width=2.94cm,minimum height=.87cm},arr/.style={-{Latex[length=1.7mm]},thick,ink}]
+\node[box] (i) at (0,2.9) {Issuer\\approved manifests};
+\node[box] (s) at (4.42,2.9) {Document Signer\\signed batch root};
+\node[box] (p) at (0,1.38) {Passport chip\\manifest and path};
+\node[box] (r) at (4.42,1.38) {Inspection cache\\verified statements};
+\node[box,minimum width=4.65cm,fill=teal!7,draw=teal] (v) at (2.21,-.25) {Reader compares reconstructed root\\with the authorised cached root};
+\draw[arr] (i)--node[above,font=\scriptsize]{root} (s);
+\draw[arr] (i)--node[right,font=\scriptsize]{personalise} (p);
+\draw[arr] (s)--node[right,font=\scriptsize]{replicate} (r);
+\draw[arr] (p.south)--++(0,-.25)-|(1,-.25+0.435);
+\draw[arr] (r.south)--++(0,-.25)-|(3.42,-.25+0.435);
+\end{tikzpicture}
+\caption{Two delivery paths meet at inspection. The chip carries a document-specific path. The cache receives the same signed statement for every document in the batch.}
+\label{fig:flow}
+\end{figure}
+
+\section{A fixed-batch passport profile}
+\head{Manifest}
+Let $X$ be the exact DER encoding of the LDS Security Object containing the data group digest algorithm and indexed digests, excluding the surrounding CMS signature and certificates. The issuer enforces a single encoding, unique increasing group numbers, mandatory data groups and a permitted digest suite. The example uses SHA-256 for both manifest and tree hashing. Write $x=H(X)$. A reader must check each data group it relies on against $X$. Hashing a supplied list alone would allow a substituted facial image to pass unchecked.
+
+\head{Encoding}
+Table~\ref{tab:wire} defines the signed message $M$ and the chip prefix $P_i$. Integers are unsigned big-endian. The issuer is a three-octet issuing-state code. A local registry maps each 16-byte key identifier to exactly one authorised public key within that namespace. The issuer allocates a unique 64-bit batch sequence per key, persists it across restarts and never reuses an allocated value. Suite 1 selects ML-DSA-65 and suite 2 selects SLH-DSA-SHA2-128s~\cite{ml,slh}. Each suite fixes all digest choices. The four bytes \code{MTP1} identify the signed protocol version. A dedicated key and signed version prevent ambiguous cross-protocol interpretation.
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{4.5pt}
+\caption{Fixed-width fields in wire order. The manifest is common to both comparison arms and is excluded from the proof budget.}
+\label{tab:wire}
+\begin{tabular}{@{}lrr@{}}\toprule
+Field & $M$ (bytes)& $P_i$ (bytes)\\\midrule
+Protocol tag &4&--\\
+Issuer then suite &4&--\\
+Suite then issuer &--&4\\
+Key identifier &16&16\\
+Batch sequence &8&8\\
+Issue time (Unix seconds)&8&--\\
+Capacity $n$ and occupancy $m$&8&--\\
+Position $i$&--&4\\
+Random salt $r_i$&--&32\\
+Root $R$&32&--\\\midrule
+Total &80&64\\\bottomrule
+\end{tabular}
+\end{table}
+
+\head{Tree construction}
+Choose capacity $n=2^d$, $0\leq d\leq20$. The first $m$ slots are occupied, with $1\leq m\leq n$. Generate a fresh, independent 32-byte salt per document. Domain tags below are single bytes. Define
+\begin{align*}
+ L_i &= H(\mathtt{00}\cat P_i\cat x_i), && i<m,\\
+ L_i &= H(\mathtt{02}\cat \mathrm{u32}(i)), && m\leq i<n,\\
+ F(a,b)&=H(\mathtt{01}\cat a\cat b).
+\end{align*}
+Combine adjacent nodes in order with $F$ until one root remains. The DS signs $M$ containing that root. The batch service checks that the root matches its approved records before authorising a signature. A service that signs arbitrary roots supplied by a client would defeat the enrolment assumption.
+
+\head{Personalisation}
+Store $X$, the data groups, $P_i$ and the $d$ sibling hashes in bottom-up order. No direction bits are needed. The low-order bit of $i$ selects the first orientation. The issuer reads the resulting chip back and validates its proof against the signed batch before release. A failed chip is cancelled under the document status procedure. Replacing a leaf after signing would invalidate paths elsewhere in the batch.
+
+\head{Distribution}
+Transmit $(M,\sigma)$ with access to the DS certificate chain. Validate signatures, permitted algorithms, key purpose, issuer and historical signing authority before installing a root. Index records by issuer, suite, key and sequence. Treat repeated identical statements as idempotent. Quarantine conflicting statements under the same index. Keep old roots as long as documents can be accepted. A newly provisioned reader needs historical roots as well as recent updates.
+
+\head{Inspection}
+After chip access, parse the prefix and use it only as a lookup key until authentication succeeds. On a miss return \emph{unavailable}. Reject invalid field widths, unknown suites, invalid capacities, $i\geq m$, or a path length other than $32d$. For a matching statement compute $v=L_i$ and set $j=i$. For each sibling $s$ in order compute
+\[
+ v\gets\begin{cases}F(v,s)&j\bmod 2=0,\\
+ F(s,v)&j\bmod 2=1,\end{cases}
+ \qquad j\gets\lfloor j/2\rfloor .
+\]
+Require $v=R$, an allowed issuer matching DG1, and successful checks of the required groups. Then apply expiry, document status and chip authentication policies. A reader must distinguish a missing root from a failed proof, even if both lead to manual inspection.
+
+\section{Security analysis}
+\head{Authenticity game}
+Fix an honest issuer key. The challenger answers adaptive batch requests with authorised manifests, prefixes, paths and signed statements. It records each issued tuple $(M,i,P_i,X_i)$. The adversary wins by presenting a tuple outside that set which passes the signature, format and inclusion checks for that key. The challenger can expose every other record in the batch. This game concerns issuance, so status and holder checks are omitted.
+
+\head{Proposition 1}
+Under existential unforgeability of the signature under chosen-message attack and collision resistance of $H$, the winning probability is bounded by the sum of the corresponding forgery and collision advantages, for reductions with the cost of maintaining the issuance transcript and evaluating the presented path.
+
+\head{Argument}
+If the accepted $M$ has never been signed, the message and signature are a forgery. Otherwise retrieve its unique authorised tree. The signed capacity fixes the path depth and the authenticated count excludes padded positions. If the presented manifest differs but has the recorded digest, the two encodings give a collision. Otherwise a changed prefix or digest yields a different leaf input. Equal leaf hashes give a collision immediately. For unequal leaf hashes, follow the recorded and presented paths at the same position. They start unequal and end equal. At the first level where the outputs agree, the ordered inputs differ because the position fixes which child contains the running value. These inputs give a collision. This exhausts the winning cases. The argument assumes the cache preserves the statements it verifies. A signature on a different encoding of the same message is irrelevant to the game.
+
+For multiple keys, one can sum per-key bounds or use a multi-user signature assumption. The reasoning applies to quantum adversaries making classical issuance requests if the assumptions hold against such adversaries. It does not assign a NIST security category to the entire construction. In particular, the collision resistance of a 256-bit hash should not be equated with the security category of ML-DSA-65. A 48-byte path hash would increase the depth-14 proof record from 512 to 736 bytes if the prefix were unchanged. All relevant digest layers would need review for a stronger profile.
+
+\head{Time and compromise}
+A signed timestamp is an issuer assertion. An attacker obtaining the key today can backdate a new statement. A receiver that needs to distinguish old issuance from post-compromise forgery must retain independent evidence of receipt, for example a witnessed archive of accepted batch identifiers and hashes. Without it, policy may need to suspend every affected batch. Local conflict checks detect only equivocation visible to that reader. Two isolated readers can accept different signed views. Comparing signed inventories across sites would provide evidence of divergence, with explicit governance needed to resolve it.
+
+\head{Privacy}
+The directory needs no names, photographs, leaf lists or salts. A high-entropy salt limits guessing of predictable records from a disclosed leaf hash. The salt is on the chip and does not hide information from a party reading the proof. A stable path remains linkable. The batch and position can disclose approximate issuance order. Randomly permuting approved documents before assigning slots limits ordering information within one batch. Bulk synchronisation avoids a per-traveller network request. On-demand retrieval of a rare batch can disclose a visit even without a document number.
+
+\head{Revocation and freshness}
+A lost passport remains a member of its issuance tree. We therefore separate immutable issuance evidence from a mutable status service. One possible implementation uses a sparse Merkle tree indexed by a hash of the issuing state and document identifier. The status authority signs an epoch, validity interval and status root. A reader checks a current non-membership proof for the identifier against that root, or checks equivalent locally maintained status records. A cached status root by itself cannot generate such proofs. Readers need the underlying state or a proof service. A non-membership path fixed on the chip becomes obsolete.
+
+A reader stores the greatest accepted status epoch in rollback-resistant storage and enforces a maximum age using trusted time. A stale snapshot yields an unknown status. Indeed, consider two histories identical up to the last synchronisation. In one, the document is cancelled immediately afterwards. In the other, it remains valid. An isolated reader has identical inputs in both histories and cannot always return the correct current decision. The status service is separate from signer certificate revocation. Neither service is included in the measured path cost.
+
+\section{When does batching pay?}\label{sec:cost}
+We count one chip write and one delivery of the signed statement to each of $r$ independent caches. This is an accounting convention for comparing data volume, not a monetary model. Let $S$ be the individual signature length, $A=S+80$ the signed statement size, $b=64$ the prefix length and $h=32$ the sibling length. We hold manifest and issuer key distribution constant. The chip cost $C$ and the combined bytes per issued passport $T$ are
+\begin{equation}
+ C(d)=b+hd,\qquad T(d,m)=C(d)+rA/m.
+ \label{eq:cost}
+\end{equation}
+The baseline contributes $S$ bytes. A self-contained batch carries $C(d)+A$ bytes and cannot win this comparison. For distributed evidence, a strict improvement requires $S>C(d)$ and
+\begin{equation}
+ m>\frac{rA}{S-C(d)}.\label{eq:min}
+\end{equation}
+For ML-DSA-65 at depth 14 and $r=1{,}000$, the minimum occupancy is 1,212. For SLH-DSA it is 1,081. A nominal capacity of 16,384 guarantees neither threshold.
+
+\head{Optimal depth}
+For full batches write $T_d=T(d,2^d)$. The marginal change is
+\[
+ T_{d+1}-T_d=h-\frac{rA}{2^{d+1}}.
+\]
+It increases monotonically with depth. Thus a smallest minimiser is the first permitted $d$ satisfying $2^{d+1}\geq rA/h$, or the largest allowed depth if no such $d$ exists. At equality the next depth ties if allowed. For 1,000 replicas the unconstrained optima are 16 and 17 for ML-DSA and SLH-DSA respectively. Their chip records exceed 512 bytes.
+
+\head{Delay constraint}
+Suppose approvals arrive with independent interarrival times of mean $1/\lambda$ seconds. Close a full batch immediately upon the last arrival. Averaging the remaining interarrival times over positions gives
+\[
+ E[W_d]=\frac{1}{n}\sum_{k=0}^{n-1}\frac{k}{\lambda}
+       =\frac{2^d-1}{2\lambda}.
+\]
+With chip budget $B\geq b$ and mean delay budget $D$, the largest feasible depth is
+\begin{equation}
+ d_{\max}=\min\left\{20,\left\lfloor\frac{B-b}{h}\right\rfloor,
+ \lfloor\log_2(1+2\lambda D)\rfloor\right\}.
+\end{equation}
+Evaluating the minimiser on $[0,d_{\max}]$ decides whether any full batch meets both budgets and improves on direct signing. A mean bound gives no deadline guarantee. A timeout policy must account for the actual occupancy of closed batches.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=.59cm,y=.68cm,font=\scriptsize]
+\fill[teal!9] (0,0) rectangle (4,4.5);
+\foreach \y/\v in {0/0,1/1000,2/2000,3/3000,4/4000}{
+\draw[black!16] (0,\y)--(10,\y);
+\node[left] at (0,\y) {\v};}
+\draw[->] (0,0)--(10.6,0);
+\draw[->] (0,0)--(0,4.85);
+\foreach \x in {0,2,4,6,8,10}{\node[below] at (\x,0) {\the\numexpr\x+10\relax};}
+\node at (5,-.75) {Tree depth $d$};
+\node[anchor=west] at (0,5.12) {Combined bytes per document};
+\draw[dashed,ink] (0,3.309)--(10,3.309);
+\node[above,ink] at (7,3.309) {Individual ML-DSA-65};
+\draw[teal,densely dotted,thick] (4,0)--(4,4.5);
+\node[align=center,teal] at (2,4.02) {Chip record\\$\leq512$ bytes};
+\draw[ink,very thick] plot coordinates {(0,3.6936)(1,2.0708)(2,1.2754)(3,.8937)(4,.71885)(5,.64742)(6,.62771)(7,.63386)(8,.65293)(9,.67846)(10,.70723)};
+\foreach \x/\y in {0/3.6936,1/2.0708,2/1.2754,3/.8937,4/.71885,5/.64742,6/.62771,7/.63386,8/.65293,9/.67846,10/.70723}
+\fill[ink] (\x,\y) circle (1.4pt);
+\draw[teal,->] (7,1.84)--(6,.78);
+\node[teal] at (7,2.1) {Minimum at $d=16$};
+\end{tikzpicture}
+\caption{Analytical cost for 1,000 independent copies of each ML-DSA-65 statement. At depth 10, replication outweighs the chip saving. A 512-byte budget excludes the unconstrained minimum.}
+\label{fig:cost}
+\end{figure}
+
+\head{A worked deployment}
+Take $D=600$ seconds, $B=512$ and $r=1{,}000$. These are illustrative assumptions. At $\lambda=20$ approvals per second, depth 14 is feasible and minimises both constrained costs. Mean wait is 409.6 seconds. The total is 718.85 bytes for ML-DSA and 996.38 bytes for SLH-DSA. At $\lambda=1$, the largest full batch is 1,024. Its mean wait is 511.5 seconds. The corresponding costs are 3,693.57 and 8,134 bytes, both above direct signing. Since cost is decreasing over this feasible interval, smaller full batches cannot help. Figure~\ref{fig:cost} shows the ML-DSA case.
+
+\head{Uneven occupancy}
+For $k$ batches of fixed depth with occupancies $m_j$, the correct aggregate cost is $C(d)+krA/\sum_j m_j$. An unweighted average of per-batch ratios overstates the contribution of small batches. A site closing on a deadline can instead select the smallest depth fitting its actual occupancy before computing paths. This reduces path length without increasing the number of signed roots. It cannot avoid the replication cost of an urgent singleton.
+
+\head{Sensitivity to the accounting boundary}
+If a document is read $q$ times, replacing the chip term by $(1+q)C$ and the baseline by $(1+q)S$ counts those transfers too. If a national gateway distributes roots over a multicast link, the number of WAN deliveries can be far smaller than the number of stored copies. With $r=1$, even a directory carrying one 32-byte digest per document plus one shared signed statement per batch may be competitive. Under ideal indexing with an on-chip locator of $\ell$ bytes, that design costs $\ell+32r+rA/m$. It beats the path design exactly when $\ell+32r<C(d)$. At $d=14$ and $\ell=32$, it wins below 15 replicas and ties at 15. This comparison grants the directory authenticated local storage and whole-batch verification on import. It also exposes document-level commitments to all caches.
+
+\section{Evaluation}
+\head{Method}
+We ran sequential microbenchmarks in a virtualised Linux environment reporting an AMD EPYC 9V74 processor. A C harness compiled with GCC 14.2.0 and \code{-O2} used OpenSSL 3.5.10's default provider. Each suite used one fresh key, three warm-ups and 51 measured sign/verify pairs on changing 80-byte messages. Timings use a monotonic clock and include context creation, initialisation and release. Key generation is excluded. Every valid signature was checked, and a changed message had to fail outside the timed region. The two suites provide different security levels and performance trade-offs. We do not claim security equivalence.
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{4.5pt}
+\caption{OpenSSL measurements. Median and observed range in microseconds over 51 pairs. Signature lengths are bytes.}
+\label{tab:sig}
+\begin{tabular}{@{}lrrr@{}}\toprule
+Suite & Bytes & Sign & Verify\\\midrule
+ML-DSA-65 &3,309&788&174\\
+\multicolumn{2}{r}{\emph{Range}}&323--4,996&169--634\\
+SLH-DSA-SHA2-128s &7,856&301,636&316\\
+\multicolumn{2}{r}{\emph{Range}}&282,376--350,506&278--611\\\bottomrule
+\end{tabular}
+\end{table}
+
+A separate CPython 3.12.16 implementation used \code{hashlib} and a high-resolution elapsed-time clock. Inputs were deterministic synthetic digests and salts for reproducibility. We built full trees from precomputed prefixes and manifest digests. Each depth had one warm-up and eleven measured builds. Each build was followed by 512 path checks at indices $7919j\bmod n$ for $0\leq j<512$. This visits each position twice at depth 8. Path extraction was outside the timed check. The reported statistic is the median of eleven per-run means. It describes a hot in-memory workload and does not estimate tail latency at an inspection gate.
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{4.5pt}
+\caption{Measured Python costs for full batches. Build includes leaf hashing and internal nodes. Check includes prefix parsing and reconstruction against a supplied root.}
+\label{tab:path}
+\begin{tabular}{@{}rrrrr@{}}\toprule
+Depth & Documents & Chip (B)& Build (ms)& Check (\us)\\\midrule
+8&256&320&0.19&5.58\\
+12&4,096&448&3.30&7.61\\
+14&16,384&512&13.05&8.13\\
+16&65,536&576&57.88&9.35\\
+18&262,144&640&225.88&10.33\\\bottomrule
+\end{tabular}
+\end{table}
+
+\head{Results}
+Table~\ref{tab:sig} shows why signing cost and reader cost lead to different conclusions. For SLH-DSA a single signature took about 302 ms, while verification took about 0.316 ms. Sharing signing work is valuable even if every reader independently verifies the statement once. In contrast, a reader that verifies a fresh root for every presentation incurs the path check in addition to signature verification. The benefit at inspection depends on when the cache validates the root.
+
+At depth 14 the path occupied 448 bytes and the complete record 512 bytes. This reduces the signature component by 84.5\% relative to ML-DSA-65 and 93.5\% relative to SLH-DSA-SHA2-128s. The latter percentage is smaller than an estimate that counts siblings alone. Table~\ref{tab:path} shows that increasing capacity sixteenfold from depth 14 to 18 increased median build time by a factor of 17.3 and checking time by a factor of 1.27. The depth-14 per-run means ranged from 7.40 to 15.73~\us. We do not infer a native implementation speedup from comparisons between C and Python.
+
+\head{Functional checks}
+For one depth-14 proof we flipped the low bit of each of its 512 bytes separately, then each of the 32 digest bytes separately. All 544 altered inputs failed, as did one truncated and one extended proof. We generated a separate tree for each suite and used the OpenSSL command line to sign and verify both exported statements. The second tree rejected the first suite's proof. The artifact does not implement a production certificate validator, chip, or status authority.
+
+\section{Deployment and limitations}
+\head{Availability before release}
+A signature can be correct while a passport is unusable at a disconnected post. Suppose a site synchronises every $U$ hours with an independent uniform phase, no outages and instantaneous import. A document presented $t$ hours after root publication encounters a missing root with probability $\max(0,1-t/U)$. For a six-hour cycle and presentation after one hour, the probability is $5/6$. This is a model outcome, not an observed border failure rate. A release hold of at least one cycle removes this failure only under the assumed delivery guarantee. A real deployment needs authenticated inventory checks, monitoring of missed updates and a defined exception route. A universal hold based on acknowledgements lets one disconnected site block the issuer.
+
+\head{Retention}
+At 10 million issuances per year for ten years, closing the final partial batch each year at depth 14 produces 6,110 statements. One cache needs about 20.7 MB for ML-DSA or 48.5 MB for SLH-DSA using decimal megabytes. These figures exclude indexes, signer certificates, status history and redundant copies. They assume uniform batch filling apart from the year-end remainder. Loss of a single root affects up to 16,384 documents simultaneously, which makes repair testing as important as nominal storage capacity.
+
+\head{Migration}
+A pilot could preserve the conventional EF.SOD and add experimental evidence in a separately agreed location. This would increase chip usage during coexistence. A reader that silently falls back to classical verification whenever the second proof is missing permits stripping of the additional protection. An authenticated issuer policy must specify which document series require both checks, how a legacy document is identified and what happens when the reader lacks current state. A new mandatory profile would require international agreement on encoding, distribution, historical validation and failure handling. The present ICAO directory is a possible organisational model, not an existing batch-root service.
+
+\head{What remains to measure}
+The benchmarks exclude CMS and DER parsing, HSM queues, proof personalisation, secure messaging, NFC block sizes and retransmissions. No live passports or traveller data were used. A field evaluation should pair direct and batch evidence on the same chip type with identical data groups, record APDU counts and latency percentiles, and repeat with cold caches, missed update cycles and emergency issuances. A useful primary outcome is the proportion of genuine presentations that cannot complete offline within a specified inspection deadline. An issuer trace should report actual occupancy by site, including cancelled personalisations. Without those data, the computed optimum is a decision rule and not a recommended national batch size.
+
+\section{Conclusion}
+A fixed Merkle path can move post-quantum signature verification off the critical path of passport presentation when inspection systems already hold authenticated roots. The choice depends on the number of copies, the number of documents sharing each copy and the time allowed to collect them. Under the same chip and delay budgets, two plausible input rates lead to opposite decisions. The first measurement an issuing authority needs is therefore the distribution of completed batch occupancies under its release deadlines. The second is the delay until each inspection site can validate a newly released document.
+
+\section*{Artifact and ethics statement}
+The accompanying source archive contains the manuscript, synthetic test vector, C and Python programs, raw observations and reproduction instructions. No human subjects, identity records or operational inspection systems were involved. Public distribution of document-level commitments is outside the proposed deployment.
+
+\begin{thebibliography}{10}\small\setlength{\itemsep}{2pt}
+\bibitem{icao} ICAO. \emph{Machine Readable Travel Documents}, Doc 9303, 8th ed., 2021. Parts 10, 11 and 12. \href{https://www.icao.int/publications/documents/9303_p11_cons_en.pdf}{Part 11: Security Mechanisms for MRTDs}.
+\bibitem{pkd} ICAO. \href{https://www.icao.int/icao-pkd/epassport-validation-roadmap-tool-basics}{\emph{Basics of ePassport Cryptography}}. ICAO Public Key Directory, validation roadmap.
+\bibitem{wp} ICAO TAG/TRIP. \emph{Quantum safe mechanisms for the Document Issuing PKI and Passive Authentication}. Release 0.04, 20 Oct. 2025, TAG/TRIP/5-WP/18, technical material.
+\bibitem{validation} ICAO. \href{https://www.icao.int/icao-pkd/epassport-validation}{\emph{ePassport Validation}}. ICAO Public Key Directory.
+\bibitem{emrtd} N. Alnahawi, M. Azouaoui, J. W. Bos, G. T. Davies, S. Moon, C. van Vredendaal and A. Wiesmaier. \href{https://eprint.iacr.org/2025/812}{Post-Quantum Cryptography in eMRTDs: Evaluating PAKE and PKI for Travel Documents}. IACR Cryptology ePrint Archive, 2025/812, 2025.
+\bibitem{batch} C. Pavlovski and C. Boyd. Efficient batch signature generation using tree structures. In \emph{International Workshop on Cryptographic Techniques and E-Commerce}, pp. 70--77, 1999.
+\bibitem{ct} B. Laurie, E. Messeri and R. Stradling. \href{https://www.rfc-editor.org/rfc/rfc9162}{Certificate Transparency Version 2.0}. RFC 9162, Sec. 2.1, 2021.
+\bibitem{mtc} D. Benjamin, D. O'Brien, B. Westerbaan, L. Valenta and F. Valsorda. \href{https://datatracker.ietf.org/doc/html/draft-ietf-plants-merkle-tree-certs-09}{Merkle Tree Certificates}. IETF Internet-Draft, draft-ietf-plants-merkle-tree-certs-09, 2026. Work in progress.
+\bibitem{ldp} J. Gray, J. Klau{\ss}ner, L. Tindell and T. Reddy Konda. \href{https://datatracker.ietf.org/doc/html/draft-ietf-plants-mtc-ldp-00}{Landmark Distribution Point Fetching for Merkle Tree Certificates}. IETF Internet-Draft, draft-ietf-plants-mtc-ldp-00, Nov. 2026. Work in progress.
+\bibitem{ml} NIST. \href{https://doi.org/10.6028/NIST.FIPS.204}{Module-Lattice-Based Digital Signature Standard}. FIPS 204, 2024.
+\bibitem{slh} NIST. \href{https://doi.org/10.6028/NIST.FIPS.205}{Stateless Hash-Based Digital Signature Standard}. FIPS 205, 2024.
+\end{thebibliography}
+\end{document}
