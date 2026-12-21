@@ -1,9 +1,9 @@
 # Offline Verification of Post-Quantum ePassports (MTP1)
 
-Research implementation accompanying *Offline Verification of Post-Quantum ePassports: Choosing Merkle Batches under Issuance and Distribution Constraints*.
+This provides the basic evaluation of MTP1.
 
 ## Requirements
-Python 3.10+ and OpenSSL 3.5+ on PATH with ML-DSA-65 and SLH-DSA-SHA2-128s enabled. No Python dependencies.
+Python 3.10+ and OpenSSL 3.5+ on PATH with ML-DSA-65 and SLH-DSA-SHA2-128s enabled. 
 
 ```sh
 python demo.py --suite 1
@@ -24,9 +24,7 @@ The signed message is big-endian `>4s3sB16sQQII32s` (80 bytes); the chip prefix 
 - `test_mtc.py`: tampering, padding, signature, conflict and cost tests.
 - `benchmark.py`: Python timing harness, 11 measured builds and 512 checks each after warm-up.
 - `vector.json`: deterministic synthetic partial-batch test vector, unsigned.
-- `manuscript.tex`: supplied manuscript, unchanged.
 
-## Reproduction notes
-The Python harness includes prefix packing at build time, unlike the paper's precomputed-prefix experiment. Its results are new measurements, not the paper's original observations. Signature operations use the OpenSSL CLI, not the original C timing harness. No original raw measurements were supplied. The demo and tests were executed with OpenSSL 3.5.5; both suites passed.
+
 
 
