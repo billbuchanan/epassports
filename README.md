@@ -27,9 +27,6 @@ The signed message is big-endian `>4s3sB16sQQII32s` (80 bytes); the chip prefix 
 - `manuscript.tex`: supplied manuscript, unchanged.
 
 ## Reproduction notes
-The Python harness includes prefix packing in build time, unlike the paper's precomputed-prefix experiment. Its results are new measurements, not the paper's original observations. Signature operations use the OpenSSL CLI, not the original C timing harness. No original raw measurements were supplied. The demo and tests were executed with OpenSSL 3.5.5; both suites passed.
+The Python harness includes prefix packing at build time, unlike the paper's precomputed-prefix experiment. Its results are new measurements, not the paper's original observations. Signature operations use the OpenSSL CLI, not the original C timing harness. No original raw measurements were supplied. The demo and tests were executed with OpenSSL 3.5.5; both suites passed.
 
-## Security scope
-This is a research prototype, not an ICAO or X.509 MTC profile. `build` and `check` take precomputed manifest digests; the caller must validate canonical LDS DER, required DGs, actual DG hashes and issuing state. Synthetic inputs are not real LDS objects. The signer must receive only approved records and persist unique batch sequences; the demo is not an issuance service. Registry paths are pre-authorised and must be protected against modification; no certificate-chain, historical authority, expiry, revocation, chip authentication or status checking is implemented. Cache state and conflict quarantine are in memory only. Use a dedicated signing key, secure persistent storage and authenticated release policy for any deployment. No real personal data is used. Do not publish private keys or real passport data.
 
-No licence has been selected; the authors should choose one before public distribution.
