@@ -80,11 +80,15 @@ def verify(message,sig,public):
 
 class Cache:
     """In-memory research cache. Registry is externally authorised, not a PKI validator."""
-    def __init__(self,registry): self.registry=dict(registry); self.roots={}; self.conflicts=set()
+    def __init__(self, registry, verifier=verify):
+        self.registry = dict(registry)
+        self.roots = {}
+        self.conflicts = set()
+        self.verifier = verifier
     def install(self,message,sig):
         idx,ts,*_=parse(message)
         public=self.registry.get(idx[:3])
-        if public is None or not verify(message,sig,public): raise ValueError('unauthorised statement')
+        if public is None or not self.verifier(message,sig,public): raise ValueError('unauthorised statement')
         if idx in self.roots and self.roots[idx]!=message: self.conflicts.add(idx); raise ValueError('conflicting statement')
         if idx in self.conflicts: raise ValueError('quarantined')
         self.roots[idx]=message
